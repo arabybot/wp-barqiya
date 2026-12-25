@@ -1,0 +1,41 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "11 5 3 * *"
+permissions:
+  contents: read
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        wordpress: ["6.9", latest]
+    name: WordPress ${{ matrix.wordpress }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Two sites with the demo
+        run: |
+          sudo apt-get install -y gettext > /dev/null
+          sudo systemctl start mysql
+          export DEMO_PASSWORD=$(openssl rand -hex 16); echo "DEMO_PASSWORD=$DEMO_PASSWORD" >> "$GITHUB_ENV"
+          bash tests/start.sh /tmp/sites ${{ matrix.wordpress }}
+      - name: WordPress.org's Theme Check
+        run: |
+          php /tmp/sites/wp --path=/tmp/sites/en plugin install theme-check --activate --quiet
+          php /tmp/sites/wp --path=/tmp/sites/en theme-check run barqiya | tee /tmp/theme-check.txt
+          ! grep -qE "REQUIRED|WARNING" /tmp/theme-check.txt
+      - name: Both sites and the editor
+        run: |
+          npm install --no-save --silent playwright && npx playwright install --with-deps chromium > /dev/null
+          node tests/site.mjs /tmp/pictures
+      - name: No notice from PHP
+        run: "! cat /tmp/sites/*/wp-content/debug.log 2> /dev/null | grep -i barqiya"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.wordpress }}
+          path: /tmp/pictures
